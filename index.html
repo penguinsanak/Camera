@@ -12,23 +12,31 @@
 html,body{height:100%;background:#000;color:#fff;font-family:system-ui,sans-serif;overflow:hidden;user-select:none}
 video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
 button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointer}
-#top{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 12px);display:flex;justify-content:space-between}
-.pill{padding:12px 16px;border-radius:24px;font-size:16px}
+#top{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 8px);display:flex;justify-content:space-between;gap:6px}
+.pill{padding:7px 11px;border-radius:20px;font-size:12px}
 .pill.on{background:#ffd54a;color:#000}
-#tip{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 72px);padding:14px 16px;border-radius:16px;background:rgba(0,0,0,.6);font-size:26px;font-weight:700;line-height:1.35;text-align:center;word-break:keep-all}
+#tip{position:fixed;left:auto;right:8px;max-width:62%;top:calc(env(safe-area-inset-top) + 46px);padding:5px 9px;border-radius:10px;background:rgba(0,0,0,.42);font-size:12px;font-weight:600;line-height:1.35;text-align:right;word-break:keep-all}
 #tip.warn{color:#ffd54a}
 #level{position:fixed;left:25%;width:50%;top:50%;height:3px;background:rgba(255,255,255,.7);pointer-events:none;display:none}
 #level.ok{background:#4cff7a}
 #bottom{position:fixed;left:0;right:0;bottom:0;padding:12px 12px calc(env(safe-area-inset-bottom) + 20px);background:linear-gradient(transparent,rgba(0,0,0,.75))}
-#modes{display:flex;gap:6px;justify-content:center;margin-bottom:18px}
-#modes button{flex:1;max-width:84px;padding:11px 0;border-radius:20px;font-size:17px}
+#modes{display:flex;gap:5px;justify-content:center;margin-bottom:10px}
+#modes button{flex:1;max-width:64px;padding:7px 0;border-radius:16px;font-size:13px}
 #modes button.on{background:#ffd54a;color:#000;font-weight:700}
 #row{display:flex;align-items:center;justify-content:space-between;padding:0 14px}
-#shutter{width:84px;height:84px;border-radius:50%;background:#fff;border:6px solid #999;background-clip:padding-box}
+#shutter{width:72px;height:72px;border-radius:50%;background:#fff;border:5px solid #999;background-clip:padding-box}
 #shutter:active,#shutter:disabled{transform:scale(.92);opacity:.6}
-#thumb,#space{width:64px;height:64px;border-radius:12px;object-fit:cover}
-#thumb{visibility:hidden}
-#torch{width:64px;height:64px;border-radius:50%;font-size:14px}
+#thumb,#space{width:52px;height:52px;border-radius:10px;object-fit:cover}
+#thumb{visibility:hidden;cursor:pointer;border:2px solid rgba(255,255,255,.75)}
+#viewer{position:fixed;inset:0;z-index:20;background:#000;display:none;flex-direction:column}
+#viewer.open{display:flex}
+#viewerTop{display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 12px) 16px 10px}
+#viewerCount{font-size:17px;font-weight:700;color:#fff}
+#viewerStage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px}
+#viewerImg{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
+#viewerBar{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px 16px calc(env(safe-area-inset-bottom) + 20px)}
+#viewerBar button:disabled{opacity:.35;cursor:default}
+#torch{width:52px;height:52px;border-radius:50%;font-size:24px;line-height:1;display:flex;align-items:center;justify-content:center}
 #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none}
 #error{position:fixed;inset:0;display:none;flex-direction:column;justify-content:center;align-items:center;gap:20px;padding:28px;background:#000;text-align:center;font-size:20px;line-height:1.6;word-break:keep-all}
 </style>
@@ -46,10 +54,22 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
   <div id="row">
     <img id="thumb" alt="방금 찍은 사진">
     <button id="shutter" aria-label="사진 찍기"></button>
-    <button id="torch">손전등</button>
+    <button id="torch" aria-label="손전등">⚡</button>
   </div>
 </div>
 <div id="flash"></div>
+<div id="viewer" role="dialog" aria-label="찍은 사진 보기">
+  <div id="viewerTop">
+    <span id="viewerCount">1 / 1</span>
+    <button id="viewerClose" class="pill on">닫기</button>
+  </div>
+  <div id="viewerStage"><img id="viewerImg" alt="찍은 사진 크게 보기"></div>
+  <div id="viewerBar">
+    <button id="viewerPrev" class="pill">이전</button>
+    <button id="viewerSave" class="pill on">다시 저장</button>
+    <button id="viewerNext" class="pill">다음</button>
+  </div>
+</div>
 <div id="error"><p id="errorText"></p><button id="retry" class="pill on">다시 시도</button></div>
 <script>
 const MODES = {
@@ -64,7 +84,9 @@ const video = $('video'), tipEl = $('tip');
 let mode = '인물', tipIndex = 0, stream = null, track = null, torchOn = false, starting = false;
 let voiceOn = true, unlocked = false, lastSpoken = '', lastSpokeAt = 0;
 let light = {dark:0, back:0}, motion = null;
-let shownText = '', shownAt = 0, tipChangedAt = Date.now(), notice = null, thumbUrl = '';
+let shownText = '', shownAt = 0, tipChangedAt = Date.now(), notice = null;
+const photos = [];
+let viewerIdx = -1, viewerOpen = false;
 try { voiceOn = localStorage.getItem('voice') !== 'off'; } catch(e) {}
 
 /* 카메라 */
@@ -188,7 +210,7 @@ function chooseTip(){
   return {text, warn:false};
 }
 function updateTip(){
-  if (!track) return;
+  if (!track || viewerOpen) return;
   const c = chooseTip(), now = Date.now();
   if (c.text !== shownText && (c.now || now - shownAt > 2500)){
     shownText = c.text; shownAt = now;
@@ -261,18 +283,56 @@ $('shutter').onclick = async () => {
     canvas.getContext('2d').drawImage(img, (w-cw)/2, (h-ch)/2, cw, ch, 0, 0, cw, ch);
     const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', .95));
     if (!blob) throw new Error('empty');
-    if (thumbUrl) URL.revokeObjectURL(thumbUrl);
-    thumbUrl = URL.createObjectURL(blob);
-    $('thumb').src = thumbUrl;
+    const url = URL.createObjectURL(blob);
+    const p = n => String(n).padStart(2,'0'), d = new Date();
+    const name = `photo_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`;
+    photos.push({url, name});
+    if (photos.length > 20){ URL.revokeObjectURL(photos.shift().url); }
+    $('thumb').src = url;
     $('thumb').style.visibility = 'visible';
     const a = document.createElement('a');
-    const p = n => String(n).padStart(2,'0'), d = new Date();
-    a.href = thumbUrl;
-    a.download = `photo_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`;
+    a.href = url;
+    a.download = name;
     a.click();
     say('찰칵! 다운로드 폴더에 저장했어요');
   } catch(e) { say('저장하지 못했어요. 다시 눌러 주세요'); }
   btn.disabled = false;
+};
+
+/* 찍은 사진 크게 보기 */
+function renderViewer(){
+  if (!photos.length) return;
+  viewerIdx = Math.max(0, Math.min(photos.length - 1, viewerIdx));
+  const cur = photos[viewerIdx];
+  $('viewerImg').src = cur.url;
+  $('viewerCount').textContent = `${viewerIdx + 1} / ${photos.length}`;
+  $('viewerPrev').disabled = viewerIdx <= 0;
+  $('viewerNext').disabled = viewerIdx >= photos.length - 1;
+}
+function openViewer(){
+  if (!photos.length) return;
+  viewerOpen = true;
+  viewerIdx = photos.length - 1;
+  renderViewer();
+  $('viewer').classList.add('open');
+  if (window.speechSynthesis) speechSynthesis.cancel();
+}
+function closeViewer(){
+  viewerOpen = false;
+  $('viewer').classList.remove('open');
+}
+$('thumb').onclick = openViewer;
+$('viewerClose').onclick = closeViewer;
+$('viewerStage').onclick = e => { if (e.target === $('viewerStage')) closeViewer(); };
+$('viewerPrev').onclick = () => { viewerIdx--; renderViewer(); };
+$('viewerNext').onclick = () => { viewerIdx++; renderViewer(); };
+$('viewerSave').onclick = () => {
+  const cur = photos[viewerIdx];
+  if (!cur) return;
+  const a = document.createElement('a');
+  a.href = cur.url;
+  a.download = cur.name;
+  a.click();
 };
 
 $('retry').onclick = startCamera;
