@@ -6,6 +6,16 @@
 <meta name="theme-color" content="#000000">
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
+<script>
+var V="20261225-4";
+(function(){
+  if (location.search.indexOf("v=") > -1) return;
+  fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){return r.text()}).then(function(t){
+    t = t.trim();
+    if (t && t !== V) location.replace(location.pathname + "?v=" + encodeURIComponent(t) + location.hash);
+  }).catch(function(){});
+})();
+</script>
 <link rel="icon" href="icon-192.png">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -38,10 +48,10 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 #viewerBar{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px 16px calc(env(safe-area-inset-bottom) + 20px)}
 #viewerBar button:disabled{opacity:.35;cursor:default}
 #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none}
-#bright{position:fixed;left:4px;top:50%;transform:translateY(-50%);height:18vh;width:26px;display:flex;align-items:center;justify-content:center;z-index:6;touch-action:none}
-#brightTrack{position:relative;width:5px;height:100%;border-radius:3px;background:rgba(0,0,0,.45);box-shadow:0 0 0 1px rgba(255,255,255,.4)}
-#brightFill{position:absolute;left:0;right:0;bottom:0;border-radius:3px;background:#ffd54a}
-#brightKnob{position:absolute;left:50%;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid #ffd54a;transform:translate(-50%,50%);box-shadow:0 1px 3px rgba(0,0,0,.5)}
+#bright{position:fixed;left:3px;top:50%;transform:translateY(-50%);height:7vh;width:16px;display:flex;align-items:center;justify-content:center;z-index:6;touch-action:none}
+#brightTrack{position:relative;width:2px;height:100%;border-radius:2px;background:rgba(0,0,0,.45);box-shadow:0 0 0 1px rgba(255,255,255,.4)}
+#brightFill{position:absolute;left:0;right:0;bottom:0;border-radius:2px;background:#ffd54a}
+#brightKnob{position:absolute;left:50%;width:9px;height:9px;border-radius:50%;background:#fff;border:1px solid #ffd54a;transform:translate(-50%,50%);box-shadow:0 1px 2px rgba(0,0,0,.5)}
 #error{position:fixed;inset:0;display:none;flex-direction:column;justify-content:center;align-items:center;gap:20px;padding:28px;background:#000;text-align:center;font-size:20px;line-height:1.6;word-break:keep-all}
 </style>
 </head>
@@ -55,7 +65,7 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
   <circle cx="0" cy="0" r="30"/>
   <line x1="-9" y1="0" x2="9" y2="0"/><line x1="0" y1="-9" x2="0" y2="9"/>
 </svg>
-<div id="bright" role="slider" aria-label="밝기" aria-valuemin="40" aria-valuemax="200" aria-valuenow="100">
+<div id="bright" role="slider" aria-label="밝기" aria-valuemin="60" aria-valuemax="200" aria-valuenow="100">
   <div id="brightTrack"><div id="brightFill"></div><div id="brightKnob"></div></div>
 </div>
 <div id="top">
@@ -110,7 +120,7 @@ async function startCamera(){
   stopCamera();
   $('error').style.display = 'none';
   try {
-    stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:3840}, height:{ideal:2160}}});
+    stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}}});
     video.srcObject = stream;
     track = stream.getVideoTracks()[0];
     track.onended = () => showError('카메라가 꺼졌어요. 다시 시도를 눌러 주세요.');
@@ -319,8 +329,8 @@ Object.keys(MODES).forEach(name => {
 
 /* 밝기 막대: 왼쪽 가운데를 손으로 올렸다 내렸다 */
 let bright = 1;
-try { const b = parseFloat(localStorage.getItem('bright')); if (b >= 0.4 && b <= 2) bright = b; } catch(e) {}
-const BR_MIN = 0.4, BR_MAX = 2;
+try { localStorage.removeItem('bright'); } catch(e) {}
+const BR_MIN = 0.6, BR_MAX = 2;
 function renderBright(){
   const p = Math.round((bright - BR_MIN) / (BR_MAX - BR_MIN) * 100);
   $('brightFill').style.height = p + '%';
