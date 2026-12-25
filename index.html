@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-26";
+var V="20261225-27";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -273,13 +273,41 @@ function errKo(c){
   return {'not-allowed':'마이크 권한 없음','service-not-allowed':'음성 인식 막힘','audio-capture':'마이크 못 씀','network':'인터넷 문제','language-not-supported':'언어 지원 안 됨','bad-grammar':'문법 오류'}[c] || ('알 수 없는 문제 ' + c);
 }
 let dbgTimer = 0;
+let dbgMsg = '', dbgKeep = false;
 function dbgShow(msg, keep){
   const el = $('dbg');
   if (!el) return;
+  dbgMsg = msg; dbgKeep = !!keep;
   el.textContent = V + ' · ' + msg;
   el.style.display = 'block';
   clearTimeout(dbgTimer);
   if (!keep) dbgTimer = setTimeout(() => { el.style.display = 'none'; }, 2500);
+}
+setInterval(() => {
+  const el = $('dbg');
+  if (el && el.style.display !== 'none' && el.dataset.lv) el.textContent = V + ' · ' + dbgMsg + ' · ' + el.dataset.lv;
+}, 250);
+/* 마이크에 소리가 들어오는지 보는 막대 */
+let meterCtx = null, meterAnalyser = null, meterTimer = 0, meterStream = null;
+async function startMeter(){
+  if (meterAnalyser) return;
+  try {
+    meterStream = await navigator.mediaDevices.getUserMedia({audio:true});
+    meterCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = meterCtx.createMediaStreamSource(meterStream);
+    meterAnalyser = meterCtx.createAnalyser(); meterAnalyser.fftSize = 512;
+    src.connect(meterAnalyser);
+    const buf = new Uint8Array(meterAnalyser.fftSize);
+    clearInterval(meterTimer);
+    meterTimer = setInterval(() => {
+      meterAnalyser.getByteTimeDomainData(buf);
+      let peak = 0;
+      for (let i = 0; i < buf.length; i++){ const d = Math.abs(buf[i] - 128); if (d > peak) peak = d; }
+      const lv = Math.min(99, Math.round(peak / 1.28));
+      const el = $('dbg');
+      if (el) el.dataset.lv = lv;
+    }, 120);
+  } catch(e){ dbgShow('마이크 못 염', true); }
 }
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 function startClap(){
@@ -288,7 +316,7 @@ function startClap(){
   const r = new SR();
   recog = r;
   r.lang = 'ko-KR';
-  r.continuous = true;
+  r.continuous = false;
   r.interimResults = true;
   r.onresult = e => {
     for (let i = e.resultIndex; i < e.results.length; i++){
@@ -320,6 +348,7 @@ function startClap(){
     dbgShow('멈춤, 다시 켬');
     if (clapOn && !clapBlocked) setTimeout(startClap, 400);
   };
+  startMeter();
   try { r.start(); dbgShow('듣는 중', true); } catch(e) { recog = null; dbgShow('시작 못 함'); }
 }
 
