@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-9";
+var V="20261225-10";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -74,7 +74,7 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
   <button id="voice" class="pill on">음성 안내 켜짐</button>
   <button id="hint" class="pill">화면을 한 번 눌러 주세요</button>
 </div>
-<div id="tip" aria-live="polite">카메라를 켜는 중이에요</div>
+<div id="tip" aria-live="polite"></div>
 <div id="bottom">
   <div id="modes"></div>
   <div id="row">
