@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-27";
+var V="20261225-28";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -27,7 +27,6 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 .pill.on{background:#ffd54a;color:#000}
 #tip{position:fixed;left:auto;right:8px;max-width:62%;top:calc(env(safe-area-inset-top) + 46px);padding:5px 9px;border-radius:10px;background:rgba(0,0,0,.42);font-size:12px;font-weight:600;line-height:1.35;text-align:right;word-break:keep-all}
 #tip.warn{color:#ffd54a}
-#dbg{position:fixed;left:8px;bottom:calc(env(safe-area-inset-bottom) + 110px);padding:4px 9px;border-radius:8px;background:rgba(0,0,0,.6);font-size:14px;font-weight:700;color:#fff;z-index:9;display:none}
 #level{position:fixed;left:50%;top:50%;width:118px;height:56px;transform:translate(-50%,-50%);pointer-events:none;display:none;overflow:visible;filter:drop-shadow(0 0 1px rgba(0,0,0,.5));opacity:.8}
 #level circle,#level line{fill:none;stroke:rgba(255,255,255,.9);stroke-width:1.5;stroke-linecap:round}
 #level.ok circle,#level.ok line{stroke:#4da3ff}
@@ -77,7 +76,6 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
   <button id="hint" class="pill">화면을 한 번 눌러 주세요</button>
 </div>
 <div id="tip" aria-live="polite"></div>
-<div id="dbg"></div>
 <div id="bottom">
   <div id="modes"></div>
   <div id="row">
@@ -182,10 +180,6 @@ function renderVoice(){
 }
 // 크롬은 화면을 한 번 눌러야 소리를 낼 수 있음
 document.addEventListener('click', () => {
-  if (clapOn){
-    try { if (recog){ recog.onend = null; recog.onerror = null; recog.abort(); } } catch(e){}
-    recog = null; clapBlocked = false; startClap();
-  }
   if (unlocked) return;
   unlocked = true;
   $('hint').style.visibility = 'hidden';
@@ -266,91 +260,6 @@ $('voice').onclick = () => {
   unlocked = true; $('hint').style.visibility = 'hidden';
   if (voiceOn) speak(shownText); else if (window.speechSynthesis) speechSynthesis.cancel();
 };
-
-/* 음성으로 찍기: "찰칵"이라고 말하면 찍힘 (단추 없이 항상 켜짐) */
-let clapOn = true, recog = null, clapAt = 0, clapBlocked = false;
-function errKo(c){
-  return {'not-allowed':'마이크 권한 없음','service-not-allowed':'음성 인식 막힘','audio-capture':'마이크 못 씀','network':'인터넷 문제','language-not-supported':'언어 지원 안 됨','bad-grammar':'문법 오류'}[c] || ('알 수 없는 문제 ' + c);
-}
-let dbgTimer = 0;
-let dbgMsg = '', dbgKeep = false;
-function dbgShow(msg, keep){
-  const el = $('dbg');
-  if (!el) return;
-  dbgMsg = msg; dbgKeep = !!keep;
-  el.textContent = V + ' · ' + msg;
-  el.style.display = 'block';
-  clearTimeout(dbgTimer);
-  if (!keep) dbgTimer = setTimeout(() => { el.style.display = 'none'; }, 2500);
-}
-setInterval(() => {
-  const el = $('dbg');
-  if (el && el.style.display !== 'none' && el.dataset.lv) el.textContent = V + ' · ' + dbgMsg + ' · ' + el.dataset.lv;
-}, 250);
-/* 마이크에 소리가 들어오는지 보는 막대 */
-let meterCtx = null, meterAnalyser = null, meterTimer = 0, meterStream = null;
-async function startMeter(){
-  if (meterAnalyser) return;
-  try {
-    meterStream = await navigator.mediaDevices.getUserMedia({audio:true});
-    meterCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const src = meterCtx.createMediaStreamSource(meterStream);
-    meterAnalyser = meterCtx.createAnalyser(); meterAnalyser.fftSize = 512;
-    src.connect(meterAnalyser);
-    const buf = new Uint8Array(meterAnalyser.fftSize);
-    clearInterval(meterTimer);
-    meterTimer = setInterval(() => {
-      meterAnalyser.getByteTimeDomainData(buf);
-      let peak = 0;
-      for (let i = 0; i < buf.length; i++){ const d = Math.abs(buf[i] - 128); if (d > peak) peak = d; }
-      const lv = Math.min(99, Math.round(peak / 1.28));
-      const el = $('dbg');
-      if (el) el.dataset.lv = lv;
-    }, 120);
-  } catch(e){ dbgShow('마이크 못 염', true); }
-}
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-function startClap(){
-  if (!clapOn || recog || clapBlocked) return;
-  if (!SR){ dbgShow('이 브라우저는 음성 인식 안 됨', true); return; }
-  const r = new SR();
-  recog = r;
-  r.lang = 'ko-KR';
-  r.continuous = false;
-  r.interimResults = true;
-  r.onresult = e => {
-    for (let i = e.resultIndex; i < e.results.length; i++){
-      const t = (e.results[i][0].transcript || '').replace(/\s/g, '');
-      dbgShow('들음: ' + t);
-      if (/(찰칵|찰카|차칵|참칵|잘칵|찰깍|짤칵|칼칵|찰가|찰각|김치)/.test(t) && Date.now() - clapAt > 1500){
-        clapAt = Date.now();
-        say('찰칵!');
-        if (!unlocked){ unlocked = true; $('hint').style.visibility = 'hidden'; }
-        $('shutter').click();
-      }
-    }
-  };
-  r.onstart = () => dbgShow('듣기 시작', true);
-  r.onaudiostart = () => dbgShow('소리 받는 중', true);
-  r.onsoundstart = () => dbgShow('소리 들림', true);
-  r.onspeechstart = () => dbgShow('말 들림', true);
-  r.onerror = e => {
-    if (e.error === 'no-speech') dbgShow('조용함(다시 켬)', false);
-    else if (e.error !== 'aborted') dbgShow('오류: ' + errKo(e.error));
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture'){
-      clapBlocked = true; recog = null;
-      setTimeout(() => { clapBlocked = false; }, 3000);
-      say('마이크 권한을 허용해 주세요');
-    }
-  };
-  r.onend = () => {
-    if (recog === r) recog = null;
-    dbgShow('멈춤, 다시 켬');
-    if (clapOn && !clapBlocked) setTimeout(startClap, 400);
-  };
-  startMeter();
-  try { r.start(); dbgShow('듣는 중', true); } catch(e) { recog = null; dbgShow('시작 못 함'); }
-}
 
 /* 손바닥을 펴 올리면 3초 뒤에 찍기 */
 let handOn = true, handModel = null, handLoading = false, handBusy = false, handRaf = 0, handRunning = false, countTimer = null, countDown = 0, handCooldown = 0;
