@@ -46,7 +46,6 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 <div id="level"></div>
 <div id="top">
   <button id="voice" class="pill on">음성 안내 켜짐</button>
-  <button id="fix" class="pill on">자동 보정 켜짐</button>
   <button id="hint" class="pill">화면을 한 번 눌러 주세요</button>
 </div>
 <div id="tip" aria-live="polite">카메라를 켜는 중이에요</div>
@@ -142,20 +141,6 @@ document.addEventListener('click', () => {
   speak(shownText);
 }, true);
 /* 자동 보정: 찍는 순간 흰게 잡고, 대비·색·선명도를 최대한 끌어올림 */
-let fixOn = true;
-try { fixOn = localStorage.getItem('fix') !== 'off'; } catch(e) {}
-function renderFix(){
-  $('fix').textContent = fixOn ? '자동 보정 켜짐' : '자동 보정 꺼짐';
-  $('fix').classList.toggle('on', fixOn);
-}
-$('fix').onclick = () => {
-  fixOn = !fixOn;
-  try { localStorage.setItem('fix', fixOn ? 'on' : 'off'); } catch(e) {}
-  renderFix();
-  unlocked = true; $('hint').style.visibility = 'hidden';
-  say(fixOn ? '자동 보정을 켤게요' : '자동 보정을 끌게요');
-};
-
 function autoCorrect(canvas){
   const w = canvas.width, h = canvas.height;
   const ctx = canvas.getContext('2d', {willReadFrequently:true});
@@ -364,7 +349,7 @@ $('shutter').onclick = async () => {
     const canvas = document.createElement('canvas');
     canvas.width = cw; canvas.height = ch;
     canvas.getContext('2d', {willReadFrequently:true}).drawImage(img, (w-cw)/2, (h-ch)/2, cw, ch, 0, 0, cw, ch);
-    if (fixOn) autoCorrect(canvas);
+    autoCorrect(canvas);
     const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', .95));
     if (!blob) throw new Error('empty');
     const url = URL.createObjectURL(blob);
@@ -378,7 +363,7 @@ $('shutter').onclick = async () => {
     a.href = url;
     a.download = name;
     a.click();
-    say(fixOn ? '찰칵! 보정해서 저장했어요' : '찰칵! 다운로드 폴더에 저장했어요');
+    say('찰칵! 보정해서 저장했어요');
   } catch(e) { say('저장하지 못했어요. 다시 눌러 주세요'); }
   btn.disabled = false;
 };
@@ -425,7 +410,6 @@ document.addEventListener('visibilitychange', () => {
   else startCamera();
 });
 renderVoice();
-renderFix();
 setInterval(analyze, 400);
 setInterval(updateTip, 300);
 startCamera();
