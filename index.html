@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-25";
+var V="20261225-26";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -270,7 +270,7 @@ $('voice').onclick = () => {
 /* 음성으로 찍기: "찰칵"이라고 말하면 찍힘 (단추 없이 항상 켜짐) */
 let clapOn = true, recog = null, clapAt = 0, clapBlocked = false;
 function errKo(c){
-  return {'not-allowed':'마이크 권한 없음','service-not-allowed':'음성 인식 막힘','audio-capture':'마이크 못 씀','network':'인터넷 문제','language-not-supported':'언어 지원 안 됨'}[c] || '알 수 없는 문제';
+  return {'not-allowed':'마이크 권한 없음','service-not-allowed':'음성 인식 막힘','audio-capture':'마이크 못 씀','network':'인터넷 문제','language-not-supported':'언어 지원 안 됨','bad-grammar':'문법 오류'}[c] || ('알 수 없는 문제 ' + c);
 }
 let dbgTimer = 0;
 function dbgShow(msg, keep){
@@ -302,8 +302,13 @@ function startClap(){
       }
     }
   };
+  r.onstart = () => dbgShow('듣기 시작', true);
+  r.onaudiostart = () => dbgShow('소리 받는 중', true);
+  r.onsoundstart = () => dbgShow('소리 들림', true);
+  r.onspeechstart = () => dbgShow('말 들림', true);
   r.onerror = e => {
-    if (e.error !== 'no-speech' && e.error !== 'aborted') dbgShow('오류: ' + errKo(e.error));
+    if (e.error === 'no-speech') dbgShow('조용함(다시 켬)', false);
+    else if (e.error !== 'aborted') dbgShow('오류: ' + errKo(e.error));
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture'){
       clapBlocked = true; recog = null;
       setTimeout(() => { clapBlocked = false; }, 3000);
