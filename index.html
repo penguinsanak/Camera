@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-15";
+var V="20261225-16";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -291,7 +291,8 @@ function startClap(){
   };
   r.onerror = e => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed'){
-      clapOn = false; renderClap(); recog = null;
+      clapOn = false; recog = null; renderClap();
+      try { localStorage.setItem('clap', 'off'); } catch(err) {}
       say('마이크 권한을 허용해 주세요');
     }
   };
@@ -304,11 +305,12 @@ function startClap(){
 $('clap').onclick = () => {
   if (!SR){ say('이 브라우저는 음성 인식을 지원하지 않아요'); return; }
   clapOn = !clapOn;
+  try { localStorage.setItem('clap', clapOn ? 'on' : 'off'); } catch(e) {}
   renderClap();
   if (clapOn) startClap();
   else if (recog){ const r = recog; recog = null; r.onend = null; try { r.stop(); } catch(e){} }
 };
-try { clapOn = localStorage.getItem('clap') === 'on'; } catch(e) {}
+try { clapOn = localStorage.getItem('clap') !== 'off'; } catch(e) { clapOn = true; }
 renderClap();
 if (clapOn) startClap();
 
