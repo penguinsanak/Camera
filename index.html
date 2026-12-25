@@ -37,12 +37,19 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 #viewerBar{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px 16px calc(env(safe-area-inset-bottom) + 20px)}
 #viewerBar button:disabled{opacity:.35;cursor:default}
 #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none}
+#bright{position:fixed;left:6px;top:50%;transform:translateY(-50%);height:40vh;width:40px;display:flex;align-items:center;justify-content:center;z-index:6;touch-action:none}
+#brightTrack{position:relative;width:8px;height:100%;border-radius:4px;background:rgba(0,0,0,.45);box-shadow:0 0 0 1px rgba(255,255,255,.4)}
+#brightFill{position:absolute;left:0;right:0;bottom:0;border-radius:4px;background:#ffd54a}
+#brightKnob{position:absolute;left:50%;width:28px;height:28px;border-radius:50%;background:#fff;border:3px solid #ffd54a;transform:translate(-50%,50%);box-shadow:0 1px 4px rgba(0,0,0,.5)}
 #error{position:fixed;inset:0;display:none;flex-direction:column;justify-content:center;align-items:center;gap:20px;padding:28px;background:#000;text-align:center;font-size:20px;line-height:1.6;word-break:keep-all}
 </style>
 </head>
 <body>
 <video id="video" autoplay playsinline muted></video>
 <div id="level"></div>
+<div id="bright" role="slider" aria-label="밝기" aria-valuemin="40" aria-valuemax="200" aria-valuenow="100">
+  <div id="brightTrack"><div id="brightFill"></div><div id="brightKnob"></div></div>
+</div>
 <div id="top">
   <button id="voice" class="pill on">음성 안내 켜짐</button>
   <button id="hint" class="pill">화면을 한 번 눌러 주세요</button>
@@ -140,7 +147,7 @@ document.addEventListener('click', () => {
   speak(shownText);
 }, true);
 /* 자동 보정: 찍는 순간 흰게 잡고, 대비·색·선명도를 최대한 끌어올림 */
-function autoCorrect(canvas){
+function autoCorrect(canvas, gain = 1){
   const w = canvas.width, h = canvas.height;
   const ctx = canvas.getContext('2d', {willReadFrequently:true});
   // 분석은 작은 그림으로 빠르게
@@ -168,8 +175,8 @@ function autoCorrect(canvas){
   gamma = Math.max(0.5, Math.min(1.6, gamma));
   // 색군형(회색 세계)을 강하게 적용
   const avg = (mr + mg + mb) / 3 || 1;
-  const gain = c => Math.max(0.78, Math.min(1.35, 1 + (avg / Math.max(c, 1) - 1) * 0.85));
-  const gr = gain(mr), gg = gain(mg), gb = gain(mb);
+  const wb = c => Math.max(0.78, Math.min(1.35, 1 + (avg / Math.max(c, 1) - 1) * 0.85));
+  const gr = wb(mr), gg = wb(mg), gb = wb(mb);
   const lut = c => { const a = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++){ let v = (i - lo) * scale; v = v < 0 ? 0 : v > 255 ? 255 : v; v = 255 * Math.pow(v / 255, gamma); v *= c; a[i] = v > 255 ? 255 : v; } return a; };
   const lr = lut(gr), lg = lut(gg), lb = lut(gb);
   // 본 이미지에 적용: 색·대비 올리고 채도도 살짝 올림
@@ -178,9 +185,9 @@ function autoCorrect(canvas){
   for (let i = 0; i < px.length; i += 4){
     const r = lr[px[i]], g = lg[px[i+1]], b = lb[px[i+2]];
     const l = 0.299*r + 0.587*g + 0.114*b;
-    px[i]   = l + (r - l) * sat;
-    px[i+1] = l + (g - l) * sat;
-    px[i+2] = l + (b - l) * sat;
+    px[i]   = (l + (r - l) * sat) * gain;
+    px[i+1] = (l + (g - l) * sat) * gain;
+    px[i+2] = (l + (b - l) * sat) * gain;
   }
   ctx.putImageData(img, 0, 0);
   // 선명도: 번진 그림을 빼서 가장자리를 살짝 세움
@@ -302,6 +309,36 @@ Object.keys(MODES).forEach(name => {
   $('modes').appendChild(b);
 });
 
+/* 밝기 막대: 왼쪽 가운데를 손으로 올렸다 내렸다 */
+let bright = 1;
+try { const b = parseFloat(localStorage.getItem('bright')); if (b >= 0.4 && b <= 2) bright = b; } catch(e) {}
+const BR_MIN = 0.4, BR_MAX = 2;
+function renderBright(){
+  const p = Math.round((bright - BR_MIN) / (BR_MAX - BR_MIN) * 100);
+  $('brightFill').style.height = p + '%';
+  $('brightKnob').style.bottom = p + '%';
+  $('bright').setAttribute('aria-valuenow', Math.round(bright * 100));
+  video.style.filter = Math.abs(bright - 1) < 0.01 ? '' : `brightness(${bright.toFixed(2)})`;
+}
+function setBrightFromY(y){
+  const r = $('brightTrack').getBoundingClientRect();
+  let t = 1 - (y - r.top) / r.height;
+  t = Math.max(0, Math.min(1, t));
+  bright = BR_MIN + t * (BR_MAX - BR_MIN);
+  renderBright();
+}
+$('bright').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  $('bright').setPointerCapture(e.pointerId);
+  setBrightFromY(e.clientY);
+});
+$('bright').addEventListener('pointermove', e => {
+  if ($('bright').hasPointerCapture(e.pointerId)) setBrightFromY(e.clientY);
+});
+$('bright').addEventListener('pointerup', e => {
+  try { localStorage.setItem('bright', bright.toFixed(2)); } catch(err) {}
+});
+
 function say(text){ notice = {text, until: Date.now() + 3000}; lastSpokeAt = 0; }
 
 /* 촬영과 저장: 화면에 보이는 범위 그대로 저장 */
@@ -332,7 +369,7 @@ $('shutter').onclick = async () => {
     const canvas = document.createElement('canvas');
     canvas.width = cw; canvas.height = ch;
     canvas.getContext('2d', {willReadFrequently:true}).drawImage(img, (w-cw)/2, (h-ch)/2, cw, ch, 0, 0, cw, ch);
-    autoCorrect(canvas);
+    autoCorrect(canvas, bright);
     const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', .95));
     if (!blob) throw new Error('empty');
     const url = URL.createObjectURL(blob);
@@ -393,6 +430,7 @@ document.addEventListener('visibilitychange', () => {
   else startCamera();
 });
 renderVoice();
+renderBright();
 setInterval(analyze, 400);
 setInterval(updateTip, 300);
 startCamera();
