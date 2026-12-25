@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-12";
+var V="20261225-13";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -72,6 +72,7 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 </div>
 <div id="top">
   <button id="voice" class="pill on">음성 안내 켜짐</button>
+  <button id="clap" class="pill">찰칵 음성</button>
   <button id="hint" class="pill">화면을 한 번 눌러 주세요</button>
 </div>
 <div id="tip" aria-live="polite"></div>
@@ -257,6 +258,55 @@ $('voice').onclick = () => {
   unlocked = true; $('hint').style.visibility = 'hidden';
   if (voiceOn) speak(shownText); else if (window.speechSynthesis) speechSynthesis.cancel();
 };
+
+/* 음성으로 찍기: "찰칵"이라고 말하면 찍힘 */
+let clapOn = false, recog = null, clapAt = 0;
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function renderClap(){
+  const b = $('clap');
+  b.textContent = clapOn ? '찰칵 음성 켜짐' : '찰칵 음성';
+  b.classList.toggle('on', clapOn);
+}
+function startClap(){
+  if (!SR || !clapOn || recog) return;
+  const r = new SR();
+  recog = r;
+  r.lang = 'ko-KR';
+  r.continuous = true;
+  r.interimResults = true;
+  r.onresult = e => {
+    for (let i = e.resultIndex; i < e.results.length; i++){
+      const t = (e.results[i][0].transcript || '').replace(/\s/g, '');
+      if (/(찰칵|찰카|차칵|참칵|잘칵|찰깍|짤칵)/.test(t) && Date.now() - clapAt > 1500){
+        clapAt = Date.now();
+        say('찰칵!');
+        if (!unlocked){ unlocked = true; $('hint').style.visibility = 'hidden'; }
+        $('shutter').click();
+      }
+    }
+  };
+  r.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed'){
+      clapOn = false; renderClap(); recog = null;
+      say('마이크 권한을 허용해 주세요');
+    }
+  };
+  r.onend = () => {
+    if (recog === r) recog = null;
+    if (clapOn) setTimeout(startClap, 400);
+  };
+  try { r.start(); } catch(e) { recog = null; }
+}
+$('clap').onclick = () => {
+  if (!SR){ say('이 브라우저는 음성 인식을 지원하지 않아요'); return; }
+  clapOn = !clapOn;
+  renderClap();
+  if (clapOn) startClap();
+  else if (recog){ const r = recog; recog = null; r.onend = null; try { r.stop(); } catch(e){} }
+};
+try { clapOn = localStorage.getItem('clap') === 'on'; } catch(e) {}
+renderClap();
+if (clapOn) startClap();
 
 /* 밝기·역광·반사·선명도 분석 */
 const small = document.createElement('canvas');
