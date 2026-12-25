@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-23";
+var V="20261225-24";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -182,7 +182,7 @@ function renderVoice(){
 }
 // 크롬은 화면을 한 번 눌러야 소리를 낼 수 있음
 document.addEventListener('click', () => {
-  if (clapOn && !recog && !clapBlocked) startClap();
+  if (clapOn && !recog){ clapBlocked = false; startClap(); }
   if (unlocked) return;
   unlocked = true;
   $('hint').style.visibility = 'hidden';
@@ -312,7 +312,6 @@ function startClap(){
   };
   try { r.start(); dbgShow('듣는 중'); } catch(e) { recog = null; dbgShow('시작 못 함'); }
 }
-startClap();
 
 /* 손바닥을 펴 올리면 3초 뒤에 찍기 */
 let handOn = true, handModel = null, handLoading = false, handBusy = false, handRaf = 0, handRunning = false, countTimer = null, countDown = 0, handCooldown = 0;
