@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-19";
+var V="20261225-20";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -275,6 +275,7 @@ function startClap(){
   r.onresult = e => {
     for (let i = e.resultIndex; i < e.results.length; i++){
       const t = (e.results[i][0].transcript || '').replace(/\s/g, '');
+      $('tip').textContent = '들음: ' + t;
       if (/(찰칵|찰카|차칵|참칵|잘칵|찰깍|짤칵)/.test(t) && Date.now() - clapAt > 1500){
         clapAt = Date.now();
         say('찰칵!');
@@ -284,6 +285,7 @@ function startClap(){
     }
   };
   r.onerror = e => {
+    if (e.error !== 'no-speech' && e.error !== 'aborted') $('tip').textContent = '오류: ' + e.error;
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture'){
       clapBlocked = true; recog = null;
       setTimeout(() => { clapBlocked = false; }, 3000);
@@ -294,7 +296,7 @@ function startClap(){
     if (recog === r) recog = null;
     if (clapOn && !clapBlocked) setTimeout(startClap, 400);
   };
-  try { r.start(); } catch(e) { recog = null; }
+  try { r.start(); $('tip').textContent = '듣는 중'; } catch(e) { recog = null; $('tip').textContent = '시작 오류: ' + e.name; }
 }
 startClap();
 
