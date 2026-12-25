@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-13";
+var V="20261225-14";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -54,6 +54,7 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 #brightFill{position:absolute;left:0;right:0;bottom:0;border-radius:2px;background:#ffd54a}
 #brightKnob{position:absolute;left:50%;width:9px;height:9px;border-radius:50%;background:#fff;border:1px solid #ffd54a;transform:translate(-50%,50%);box-shadow:0 1px 2px rgba(0,0,0,.5)}
 #error{position:fixed;inset:0;display:none;flex-direction:column;justify-content:center;align-items:center;gap:20px;padding:28px;background:#000;text-align:center;font-size:20px;line-height:1.6;word-break:keep-all}
+#count{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%);font-size:26vw;font-weight:800;color:#fff;text-shadow:0 0 14px rgba(0,0,0,.75);z-index:8;pointer-events:none;display:none}
 </style>
 </head>
 <body>
@@ -73,6 +74,7 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 <div id="top">
   <button id="voice" class="pill on">음성 안내 켜짐</button>
   <button id="clap" class="pill">찰칵 음성</button>
+  <button id="hand" class="pill">손으로 찍기</button>
   <button id="hint" class="pill">화면을 한 번 눌러 주세요</button>
 </div>
 <div id="tip" aria-live="polite"></div>
@@ -84,6 +86,7 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
     <div id="space"></div>
   </div>
 </div>
+<div id="count" aria-live="assertive"></div>
 <div id="flash"></div>
 <div id="viewer" role="dialog" aria-label="찍은 사진 보기">
   <div id="viewerTop">
@@ -307,6 +310,82 @@ $('clap').onclick = () => {
 try { clapOn = localStorage.getItem('clap') === 'on'; } catch(e) {}
 renderClap();
 if (clapOn) startClap();
+
+/* 손바닥을 펴 올리면 3초 뒤에 찍기 */
+let handOn = false, handModel = null, handLoading = false, handBusy = false, handRaf = 0, countTimer = null, countDown = 0, handCooldown = 0;
+const handBase = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/';
+function renderHand(){
+  const b = $('hand');
+  b.textContent = handOn ? '손으로 찍기 켜짐' : '손으로 찍기';
+  b.classList.toggle('on', handOn);
+}
+function loadHands(){
+  if (handModel) return Promise.resolve();
+  if (handLoading) return new Promise(r => setTimeout(r, 400));
+  handLoading = true;
+  return new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = handBase + 'hands.js';
+    sc.onload = () => {
+      try {
+        handModel = new Hands({locateFile: f => handBase + f});
+        handModel.setOptions({maxNumHands:1, modelComplexity:0, minDetectionConfidence:0.6, minTrackingConfidence:0.5});
+        handModel.onResults(onHands);
+        handLoading = false; resolve();
+      } catch(err){ handLoading = false; reject(err); }
+    };
+    sc.onerror = () => { handLoading = false; reject(new Error('load')); };
+    document.head.appendChild(sc);
+  });
+}
+function handLoop(){
+  if (!handOn || !handModel) return;
+  handRaf = requestAnimationFrame(handLoop);
+  if (handBusy || countDown || Date.now() < handCooldown || !track || !video.videoWidth || document.hidden) return;
+  handBusy = true;
+  handModel.send({image: video}).catch(() => {}).finally(() => { handBusy = false; });
+}
+function onHands(res){
+  if (!handOn || countDown || Date.now() < handCooldown) return;
+  const hands = res.multiHandLandmarks || [];
+  const open = hands.some(lm => {
+    const tips = [8,12,16,20], pips = [6,10,14,18];
+    let ext = 0;
+    for (let i = 0; i < 4; i++) if (lm[tips[i]].y < lm[pips[i]].y - 0.03) ext++;
+    return ext >= 3;
+  });
+  if (open) startCount();
+}
+function renderCount(){
+  const el = $('count');
+  el.textContent = countDown ? countDown : '';
+  el.style.display = countDown ? 'block' : 'none';
+}
+function startCount(){
+  countDown = 3;
+  renderCount();
+  countTimer = setInterval(() => {
+    countDown--;
+    if (countDown <= 0){
+      clearInterval(countTimer); countTimer = null;
+      renderCount();
+      handCooldown = Date.now() + 4000;
+      if (!unlocked){ unlocked = true; $('hint').style.visibility = 'hidden'; }
+      $('shutter').click();
+    } else renderCount();
+  }, 1000);
+}
+$('hand').onclick = () => {
+  handOn = !handOn;
+  renderHand();
+  if (!handOn){
+    if (handRaf) cancelAnimationFrame(handRaf);
+    handRaf = 0;
+    if (countTimer){ clearInterval(countTimer); countTimer = null; countDown = 0; renderCount(); }
+    return;
+  }
+  loadHands().then(() => handLoop()).catch(() => { handOn = false; renderHand(); say('손 인식 모델을 불러오지 못했어요'); });
+};
 
 /* 밝기·역광·반사·선명도 분석 */
 const small = document.createElement('canvas');
