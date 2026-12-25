@@ -36,7 +36,6 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 #viewerImg{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
 #viewerBar{display:flex;align-items:center;justify-content:center;gap:12px;padding:12px 16px calc(env(safe-area-inset-bottom) + 20px)}
 #viewerBar button:disabled{opacity:.35;cursor:default}
-#torch{width:52px;height:52px;border-radius:50%;font-size:24px;line-height:1;display:flex;align-items:center;justify-content:center}
 #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none}
 #error{position:fixed;inset:0;display:none;flex-direction:column;justify-content:center;align-items:center;gap:20px;padding:28px;background:#000;text-align:center;font-size:20px;line-height:1.6;word-break:keep-all}
 </style>
@@ -54,7 +53,7 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
   <div id="row">
     <img id="thumb" alt="방금 찍은 사진">
     <button id="shutter" aria-label="사진 찍기"></button>
-    <button id="torch" aria-label="손전등">⚡</button>
+    <div id="space"></div>
   </div>
 </div>
 <div id="flash"></div>
@@ -76,12 +75,12 @@ const MODES = {
   '인물': ['눈높이에서 눈에 초점을 맞춰 보세요','두세 걸음 떨어져 2배 줌처럼 담으면 얼굴이 자연스러워요','얼굴을 살짝 옆으로 돌리면 더 입체적이에요','창가나 그늘의 부드러운 빛이 좋아요','머리 위 여백은 조금만 남기세요'],
   '풍경': ['수평선을 화면 3분의 1 지점에 두세요','앞쪽에 꽃이나 바위를 넣으면 깊이가 생겨요','길이나 강줄기를 따라 시선을 이끌어 보세요','해 뜬 직후와 해 지기 전 빛이 가장 예뻐요','찍기 전에 렌즈를 한 번 닦아 주세요'],
   '음식': ['45도 각도에서 찍어 보세요','납작한 음식은 바로 위에서 찍으면 예뻐요','창가의 옆 빛을 쓰면 윤기가 살아나요','내 그림자가 음식을 가리지 않게 하세요','접시를 살짝 잘라 가까이 담아 보세요'],
-  '밤': ['두 손으로 잡고 팔꿈치를 몸에 붙이세요','난간이나 벽에 폰을 기대면 덜 흔들려요','셔터를 누른 뒤 2초간 움직이지 마세요','가로등이나 간판 가까이에서 찍어 보세요','손전등은 2미터 안쪽 대상에만 효과가 있어요'],
+  '밤': ['두 손으로 잡고 팔꿈치를 몸에 붙이세요','난간이나 벽에 폰을 기대면 덜 흔들려요','셔터를 누른 뒤 2초간 움직이지 마세요','가로등이나 간판 가까이에서 찍어 보세요','폰 화면 밝기를 최대로 올려 두세요'],
   '단체': ['3발짝 떨어져서 찍으면 더 예뻐요','가장자리 사람이 잘리지 않게 여백을 두세요','두 줄로 서면 얼굴이 크게 나와요','하나 둘 셋 하고 연속으로 세 장 찍으세요','가슴 높이에서 폰을 똑바로 세워 주세요']
 };
 const $ = id => document.getElementById(id);
 const video = $('video'), tipEl = $('tip');
-let mode = '인물', tipIndex = 0, stream = null, track = null, torchOn = false, starting = false;
+let mode = '인물', tipIndex = 0, stream = null, track = null, starting = false;
 let voiceOn = true, unlocked = false, lastSpoken = '', lastSpokeAt = 0;
 let light = {dark:0, back:0}, motion = null;
 let shownText = '', shownAt = 0, tipChangedAt = Date.now(), notice = null;
@@ -263,8 +262,7 @@ function chooseTip(){
   } else level.style.display = 'none';
 
   if (notice && Date.now() < notice.until) return {text:notice.text, warn:false, now:true};
-  if (light.dark >= 3) return {warn:true, text: torchOn ? '아직 어두워요. 밝은 곳으로 옮기고 폰을 고정하세요'
-    : mode === '밤' ? '어두워요. 폰을 고정하고, 가까운 대상은 손전등을 켜세요' : '어두워요. 아래 손전등 버튼을 켜 보세요'};
+  if (light.dark >= 3) return {warn:true, text: mode === '밤' ? '어두워요. 폰을 고정하고, 가까운 대상을 밝은 곳으로 비춰 보세요' : '어두워요. 폰을 고정하고 밝은 곳을 찾아 보세요'};
   if (light.back >= 3) return {warn:true, text:'역광이에요. 옆으로 돌아서서 찍어 보세요'};
   if (t && t.roll !== null && Math.abs(t.roll) > (shownText.startsWith('기울었') ? 3 : 6))
     return {warn:true, text:`기울었어요. 폰을 ${t.roll < 0 ? '왼쪽' : '오른쪽'}으로 돌려 수평을 맞추세요`};
@@ -304,22 +302,7 @@ Object.keys(MODES).forEach(name => {
   $('modes').appendChild(b);
 });
 
-/* 손전등 */
-function setTorchUi(on){
-  torchOn = on;
-  $('torch').classList.toggle('on', on);
-  $('torch').style.cssText = on ? 'background:#ffd54a;color:#000' : '';
-}
 function say(text){ notice = {text, until: Date.now() + 3000}; lastSpokeAt = 0; }
-$('torch').onclick = async () => {
-  if (!track) return;
-  const caps = track.getCapabilities ? track.getCapabilities() : {};
-  if (!caps.torch) return say('이 카메라는 웹에서 손전등을 켤 수 없어요');
-  try {
-    await track.applyConstraints({advanced:[{torch:!torchOn}]});
-    setTorchUi(!torchOn);
-  } catch(e) { say('손전등을 켜지 못했어요'); }
-};
 
 /* 촬영과 저장: 화면에 보이는 범위 그대로 저장 */
 async function grab(){
