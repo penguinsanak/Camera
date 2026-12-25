@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-20";
+var V="20261225-21";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -276,7 +276,7 @@ function startClap(){
     for (let i = e.resultIndex; i < e.results.length; i++){
       const t = (e.results[i][0].transcript || '').replace(/\s/g, '');
       $('tip').textContent = '들음: ' + t;
-      if (/(찰칵|찰카|차칵|참칵|잘칵|찰깍|짤칵)/.test(t) && Date.now() - clapAt > 1500){
+      if (/(찰칵|찰카|차칵|참칵|잘칵|찰깍|짤칵|칼칵|찰가|찰각|김치)/.test(t) && Date.now() - clapAt > 1500){
         clapAt = Date.now();
         say('찰칵!');
         if (!unlocked){ unlocked = true; $('hint').style.visibility = 'hidden'; }
