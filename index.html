@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-7";
+var V="20261225-8";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -31,8 +31,8 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 #level circle,#level line{fill:none;stroke:rgba(255,255,255,.95);stroke-width:3;stroke-linecap:round}
 #level.ok circle,#level.ok line{stroke:#4da3ff}
 #bottom{position:fixed;left:0;right:0;bottom:0;padding:12px 12px calc(env(safe-area-inset-bottom) + 20px);background:linear-gradient(transparent,rgba(0,0,0,.75))}
-#modes{display:flex;gap:5px;justify-content:center;margin-bottom:10px}
-#modes button{flex:1;max-width:64px;padding:7px 0;border-radius:16px;font-size:13px}
+#modes{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin-bottom:10px}
+#modes button{flex:0 1 auto;min-width:52px;max-width:64px;padding:6px 2px;border-radius:16px;font-size:12px}
 #modes button.on{background:#ffd54a;color:#000;font-weight:700}
 #row{display:flex;align-items:center;justify-content:space-between;padding:0 14px}
 #shutter{width:72px;height:72px;border-radius:50%;background:#fff;border:5px solid #999;background-clip:padding-box}
@@ -103,7 +103,9 @@ const MODES = {
   '풍경': ['수평선을 화면 3분의 1 지점에 두세요','앞쪽에 꽃이나 바위를 넣으면 깊이가 생겨요','길이나 강줄기를 따라 시선을 이끌어 보세요','해 뜬 직후와 해 지기 전 빛이 가장 예뻐요','찍기 전에 렌즈를 한 번 닦아 주세요'],
   '음식': ['45도 각도에서 찍어 보세요','납작한 음식은 바로 위에서 찍으면 예뻐요','창가의 옆 빛을 쓰면 윤기가 살아나요','내 그림자가 음식을 가리지 않게 하세요','접시를 살짝 잘라 가까이 담아 보세요'],
   '밤': ['두 손으로 잡고 팔꿈치를 몸에 붙이세요','난간이나 벽에 폰을 기대면 덜 흔들려요','셔터를 누른 뒤 2초간 움직이지 마세요','가로등이나 간판 가까이에서 찍어 보세요','폰 화면 밝기를 최대로 올려 두세요'],
-  '단체': ['3발짝 떨어져서 찍으면 더 예뻐요','가장자리 사람이 잘리지 않게 여백을 두세요','두 줄로 서면 얼굴이 크게 나와요','하나 둘 셋 하고 연속으로 세 장 찍으세요','가슴 높이에서 폰을 똑바로 세워 주세요']
+  '단체': ['3발짝 떨어져서 찍으면 더 예뻐요','가장자리 사람이 잘리지 않게 여백을 두세요','두 줄로 서면 얼굴이 크게 나와요','하나 둘 셋 하고 연속으로 세 장 찍으세요','가슴 높이에서 폰을 똑바로 세워 주세요'],
+  '꽃': ['꽃 한 송이에 초점을 맞춰 주세요','꽃보다 10센티 낮게 잡고 아래에서 위로 올려 찍어 보세요','꽃이 너무 가까우면 뭉개져요. 10센티만 뒤로 물러나 주세요','배경이 어두운 쪽이면 꽃이 더 살아나요','바람이 불면 꽃이 흔들려요. 잠깐 멈출 때를 기다려 주세요'],
+  '사물': ['가까이 가되 초점이 맞는 데까지 붙어 보세요','배경을 단순하게 만들어 사물만 남기세요','사물을 화면 가운데에서 살짝 비껴 두세요','그림자가 사물을 덮지 않게 하세요','옆에서 비추는 빛이 질감을 살려 줘요']
 };
 const $ = id => document.getElementById(id);
 const video = $('video'), tipEl = $('tip');
@@ -242,25 +244,69 @@ $('voice').onclick = () => {
   if (voiceOn) speak(shownText); else if (window.speechSynthesis) speechSynthesis.cancel();
 };
 
-/* 밝기·역광 분석 */
+/* 밝기·역광·반사·선명도 분석 */
 const small = document.createElement('canvas');
 small.width = small.height = 48;
 const sctx = small.getContext('2d', {willReadFrequently:true});
+const grayBuf = new Float32Array(48*48);
+let sharp = 0, glare = 0;
 function analyze(){
   if (!track || video.readyState < 2) return;
   sctx.drawImage(video, 0, 0, 48, 48);
   const d = sctx.getImageData(0, 0, 48, 48).data;
-  let all=0, mid=0, midN=0, edge=0, edgeN=0;
+  let all=0, mid=0, midN=0, edge=0, edgeN=0, hot=0;
   for (let y=0; y<48; y++) for (let x=0; x<48; x++){
-    const i = (y*48+x)*4, l = .299*d[i] + .587*d[i+1] + .114*d[i+2];
+    const i = (y*48+x)*4, r=d[i], g=d[i+1], b=d[i+2];
+    const l = .299*r + .587*g + .114*b;
+    grayBuf[y*48+x] = l;
     all += l;
+    if (r > 232 && g > 232 && b > 232) hot++;
     if (x>=14 && x<34 && y>=14 && y<34){ mid+=l; midN++; } else { edge+=l; edgeN++; }
   }
   all /= 2304; mid /= midN; edge /= edgeN;
+  // 선명도: 이웃 밝기 차이(라플라시안) — 흐리면 작아짐
+  let lap = 0;
+  for (let y=1; y<47; y++) for (let x=1; x<47; x++){
+    const i = y*48+x;
+    const v = 4*grayBuf[i] - grayBuf[i-1] - grayBuf[i+1] - grayBuf[i-48] - grayBuf[i+48];
+    lap += v*v;
+  }
+  const cur = Math.sqrt(lap/2116);
+  sharp = sharp ? sharp*0.6 + cur*0.4 : cur;
+  glare = glare ? glare*0.7 + (hot/2304)*0.3 : hot/2304;
   // 연속으로 몇 번 감지될 때만 알려서 안내가 깜빡이지 않게 함
   const step = (v, hit) => Math.max(0, Math.min(4, v + (hit ? 1 : -1)));
   light.dark = step(light.dark, all < 55);
   light.back = step(light.back, all >= 55 && edge - mid > 55 && mid < 105);
+}
+
+/* 사람 위치·크기: 사람 알아보기 결과에서 뽑아 씀 */
+let person = {ok:false, h:0, w:0, cx:.5, cy:.5, fill:0};
+const maskSmall = document.createElement('canvas');
+maskSmall.width = 32; maskSmall.height = 24;
+const maskSmallCtx = maskSmall.getContext('2d', {willReadFrequently:true});
+function readPerson(){
+  if (!maskCanvas.width) return;
+  maskSmallCtx.clearRect(0, 0, 32, 24);
+  maskSmallCtx.drawImage(maskCanvas, 0, 0, 32, 24);
+  const d = maskSmallCtx.getImageData(0, 0, 32, 24).data;
+  let minX = 32, maxX = -1, minY = 24, maxY = -1, n = 0;
+  for (let y=0; y<24; y++) for (let x=0; x<32; x++){
+    if (d[(y*32+x)*4+3] > 110){
+      n++;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (maxX < 0 || n < 14){ person.ok = false; return; }
+  person.ok = true;
+  person.w = (maxX - minX + 1) / 32;
+  person.h = (maxY - minY + 1) / 24;
+  person.cx = (minX + maxX + 1) / 2 / 32;
+  person.cy = (minY + maxY + 1) / 2 / 24;
+  person.fill = n / 768;
 }
 
 /* 기울기 */
@@ -291,8 +337,33 @@ function chooseTip(){
   if (notice && Date.now() < notice.until) return {text:notice.text, warn:false, now:true};
   if (light.dark >= 3) return {warn:true, text: mode === '밤' ? '어두워요. 폰을 고정하고, 가까운 대상을 밝은 곳으로 비춰 보세요' : '어두워요. 폰을 고정하고 밝은 곳을 찾아 보세요'};
   if (light.back >= 3) return {warn:true, text:'역광이에요. 옆으로 돌아서서 찍어 보세요'};
+  if (glare > 0.025) return {warn:true, text:'햇빛이 세게 반사돼요. 살짝 옆으로 옮겨서 찍어 보세요'};
   if (t && t.roll !== null && Math.abs(t.roll) > (shownText.startsWith('기울었') ? 3 : 6))
     return {warn:true, text:`기울었어요. 폰을 ${t.roll < 0 ? '왼쪽' : '오른쪽'}으로 돌려 수평을 맞추세요`};
+
+  // 사람: 너무 멀면 앞으로, 너무 가까우면 뒤로, 가운데로
+  if ((mode === '인물' || mode === '단체') && person.ok){
+    if (mode === '인물'){
+      if (person.h < 0.34) return {warn:true, text:'사람이 너무 멀어요. 세 걸음 더 앞으로 와 주세요'};
+      if (person.fill > 0.55) return {warn:true, text:'조금만 뒤로 물러나 주세요'};
+      if (person.cx < 0.36) return {warn:true, text:'화면 한가운데로 조금만 와 주세요'};
+      if (person.cx > 0.64) return {warn:true, text:'화면 한가운데로 조금만 와 주세요'};
+      if (person.cy > 0.62) return {warn:true, text:'폰을 조금 위로 올려 주세요'};
+      if (person.cy < 0.38) return {warn:true, text:'폰을 조금 아래로 내려 주세요'};
+      return {text:'딱 좋아요. 지금 찍으시면 됩니다'};
+    }
+    if (person.h < 0.3) return {warn:true, text:'사람들이 너무 멀어요. 다 같이 세 걸음 앞으로 와 주세요'};
+    if (person.fill > 0.5) return {warn:true, text:'다 같이 조금만 뒤로 물러나 주세요'};
+    if (person.cx < 0.36) return {warn:true, text:'사람들이 한쪽에 쏠렸어요. 다 같이 가운데로 오세요'};
+    if (person.cx > 0.64) return {warn:true, text:'사람들이 한쪽에 쏠렸어요. 다 같이 가운데로 오세요'};
+    return {text:'딱 좋아요. 지금 찍으시면 됩니다'};
+  }
+
+  // 꽃·사물: 흐리면 조금 뒤로, 선명하면 찍으라고
+  if (mode === '꽃' || mode === '사물'){
+    if (sharp < 14 && sharp > 0.5) return {warn:true, text:'초점이 흐려요. 10센티만 뒤로 물러나서 다시 맞춰 보세요'};
+    if (sharp > 24) return {text:'선명해요. 지금 찍으시면 됩니다'};
+  }
 
   if (Date.now() - tipChangedAt > 9000){ tipIndex++; tipChangedAt = Date.now(); }
   let text = MODES[mode][tipIndex % MODES[mode].length];
@@ -428,6 +499,7 @@ function onSeg(results){
   segTmpCtx.drawImage(results.segmentationMask, 0, 0, w, h);
   segTmpCtx.globalCompositeOperation = 'source-over';
   segCtx.drawImage(segTmp, 0, 0);
+  readPerson();
 }
 function applyBgOnly(canvas, cw, ch, sx, sy){
   const cc = document.createElement('canvas'); cc.width = cw; cc.height = ch;
@@ -564,6 +636,14 @@ renderVoice();
 renderBW();
 setInterval(analyze, 400);
 setInterval(updateTip, 300);
+// 인물·단체 모드일 때만 사람 알아보기를 돌려 크기·위치를 보고 안내
+setInterval(() => {
+  if (mode !== '인물' && mode !== '단체') return;
+  if (!segModel){ if (!segLoading) loadSeg().catch(() => {}); return; }
+  if (segSending || !track || !video.videoWidth || document.hidden) return;
+  segSending = true;
+  segModel.send({image: video}).catch(() => {}).finally(() => { segSending = false; });
+}, 700);
 startCamera();
 </script>
 </body>
