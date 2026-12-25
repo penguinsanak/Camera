@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-16";
+var V="20261225-17";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -186,6 +186,7 @@ document.addEventListener('click', () => {
   unlocked = true;
   $('hint').style.visibility = 'hidden';
   speak(shownText);
+  if (clapOn && !recog) startClap();
 }, true);
 /* 자동 보정: 찍는 순간 흰게 잡고, 대비·색·선명도를 최대한 끌어올림 */
 function autoCorrect(canvas, gain = 1){
@@ -310,7 +311,7 @@ $('clap').onclick = () => {
   if (clapOn) startClap();
   else if (recog){ const r = recog; recog = null; r.onend = null; try { r.stop(); } catch(e){} }
 };
-try { clapOn = localStorage.getItem('clap') !== 'off'; } catch(e) { clapOn = true; }
+try { clapOn = localStorage.getItem('clap') === 'on'; } catch(e) {}
 renderClap();
 if (clapOn) startClap();
 
