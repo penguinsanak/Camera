@@ -46,6 +46,7 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 <div id="level"></div>
 <div id="top">
   <button id="voice" class="pill on">음성 안내 켜짐</button>
+  <button id="fix" class="pill on">자동 보정 켜짐</button>
   <button id="hint" class="pill">화면을 한 번 눌러 주세요</button>
 </div>
 <div id="tip" aria-live="polite">카메라를 켜는 중이에요</div>
@@ -140,6 +141,88 @@ document.addEventListener('click', () => {
   $('hint').style.visibility = 'hidden';
   speak(shownText);
 }, true);
+/* 자동 보정: 찍는 순간 흰게 잡고, 대비·색·선명도를 최대한 끌어올림 */
+let fixOn = true;
+try { fixOn = localStorage.getItem('fix') !== 'off'; } catch(e) {}
+function renderFix(){
+  $('fix').textContent = fixOn ? '자동 보정 켜짐' : '자동 보정 꺼짐';
+  $('fix').classList.toggle('on', fixOn);
+}
+$('fix').onclick = () => {
+  fixOn = !fixOn;
+  try { localStorage.setItem('fix', fixOn ? 'on' : 'off'); } catch(e) {}
+  renderFix();
+  unlocked = true; $('hint').style.visibility = 'hidden';
+  say(fixOn ? '자동 보정을 켤게요' : '자동 보정을 끌게요');
+};
+
+function autoCorrect(canvas){
+  const w = canvas.width, h = canvas.height;
+  const ctx = canvas.getContext('2d', {willReadFrequently:true});
+  // 분석은 작은 그림으로 빠르게
+  const sw = 200, sh = Math.max(1, Math.round(h * sw / w));
+  const s = document.createElement('canvas'); s.width = sw; s.height = sh;
+  const sctx = s.getContext('2d', {willReadFrequently:true});
+  sctx.drawImage(canvas, 0, 0, sw, sh);
+  const d = sctx.getImageData(0, 0, sw, sh).data;
+  const hist = new Uint32Array(256);
+  let n = 0, mr = 0, mg = 0, mb = 0, ml = 0;
+  for (let i = 0; i < d.length; i += 4){
+    const r = d[i], g = d[i+1], b = d[i+2];
+    mr += r; mg += g; mb += b;
+    const l = 0.299*r + 0.587*g + 0.114*b;
+    ml += l; hist[l|0]++; n++;
+  }
+  mr /= n; mg /= n; mb /= n; ml /= n;
+  const pct = p => { let t = n * p / 100, c = 0; for (let i = 0; i < 256; i++){ c += hist[i]; if (c >= t) return i; } return 255; };
+  let lo = pct(0.5), hi = pct(99.5);
+  if (hi - lo < 30){ lo = 0; hi = 255; } // 평평한 사진은 건드리지 않음
+  lo = Math.max(0, lo - 6); hi = Math.min(255, hi + 6);
+  const scale = 255 / (hi - lo);
+  // 감마: 밤처럼 어두우면 밝게, 너무 밝으면 조금 진하게
+  let gamma = Math.log(126 / 255) / Math.log(Math.max(ml, 6) / 255);
+  gamma = Math.max(0.5, Math.min(1.6, gamma));
+  // 색군형(회색 세계)을 강하게 적용
+  const avg = (mr + mg + mb) / 3 || 1;
+  const gain = c => Math.max(0.78, Math.min(1.35, 1 + (avg / Math.max(c, 1) - 1) * 0.85));
+  const gr = gain(mr), gg = gain(mg), gb = gain(mb);
+  const lut = c => { const a = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++){ let v = (i - lo) * scale; v = v < 0 ? 0 : v > 255 ? 255 : v; v = 255 * Math.pow(v / 255, gamma); v *= c; a[i] = v > 255 ? 255 : v; } return a; };
+  const lr = lut(gr), lg = lut(gg), lb = lut(gb);
+  // 본 이미지에 적용: 색·대비 올리고 채도도 살짝 올림
+  const img = ctx.getImageData(0, 0, w, h), px = img.data;
+  const sat = 1.18;
+  for (let i = 0; i < px.length; i += 4){
+    const r = lr[px[i]], g = lg[px[i+1]], b = lb[px[i+2]];
+    const l = 0.299*r + 0.587*g + 0.114*b;
+    px[i]   = l + (r - l) * sat;
+    px[i+1] = l + (g - l) * sat;
+    px[i+2] = l + (b - l) * sat;
+  }
+  ctx.putImageData(img, 0, 0);
+  // 선명도: 번진 그림을 빼서 가장자리를 살짝 세움
+  try {
+    const bw = Math.max(1, Math.round(w / 4)), bh = Math.max(1, Math.round(h / 4));
+    const b = document.createElement('canvas'); b.width = bw; b.height = bh;
+    const bctx = b.getContext('2d', {willReadFrequently:true});
+    bctx.drawImage(canvas, 0, 0, bw, bh);
+    const bd = bctx.getImageData(0, 0, bw, bh).data;
+    const out = ctx.getImageData(0, 0, w, h);
+    const op = out.data, k = 0.55;
+    for (let y = 0; y < h; y++){
+      const by = Math.min(bh - 1, y >> 2) * bw;
+      const row = y * w;
+      for (let x = 0; x < w; x++){
+        const bi = (by + Math.min(bw - 1, x >> 2)) * 4;
+        const pi = (row + x) * 4;
+        op[pi]   = k * (op[pi]   - bd[bi])   + op[pi];
+        op[pi+1] = k * (op[pi+1] - bd[bi+1]) + op[pi+1];
+        op[pi+2] = k * (op[pi+2] - bd[bi+2]) + op[pi+2];
+      }
+    }
+    ctx.putImageData(out, 0, 0);
+  } catch(e) {}
+}
+
 $('voice').onclick = () => {
   voiceOn = !voiceOn;
   try { localStorage.setItem('voice', voiceOn ? 'on' : 'off'); } catch(e) {}
@@ -280,7 +363,8 @@ $('shutter').onclick = async () => {
     if (w/h > ratio) cw = Math.round(h*ratio); else ch = Math.round(w/ratio);
     const canvas = document.createElement('canvas');
     canvas.width = cw; canvas.height = ch;
-    canvas.getContext('2d').drawImage(img, (w-cw)/2, (h-ch)/2, cw, ch, 0, 0, cw, ch);
+    canvas.getContext('2d', {willReadFrequently:true}).drawImage(img, (w-cw)/2, (h-ch)/2, cw, ch, 0, 0, cw, ch);
+    if (fixOn) autoCorrect(canvas);
     const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', .95));
     if (!blob) throw new Error('empty');
     const url = URL.createObjectURL(blob);
@@ -294,7 +378,7 @@ $('shutter').onclick = async () => {
     a.href = url;
     a.download = name;
     a.click();
-    say('찰칵! 다운로드 폴더에 저장했어요');
+    say(fixOn ? '찰칵! 보정해서 저장했어요' : '찰칵! 다운로드 폴더에 저장했어요');
   } catch(e) { say('저장하지 못했어요. 다시 눌러 주세요'); }
   btn.disabled = false;
 };
@@ -341,6 +425,7 @@ document.addEventListener('visibilitychange', () => {
   else startCamera();
 });
 renderVoice();
+renderFix();
 setInterval(analyze, 400);
 setInterval(updateTip, 300);
 startCamera();
