@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<title>사진 코치</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#000;color:#fff;font-family:system-ui,sans-serif;overflow:hidden;user-select:none}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointer}
+#top{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 12px);display:flex;justify-content:space-between}
+.pill{padding:12px 16px;border-radius:24px;font-size:16px}
+.pill.on{background:#ffd54a;color:#000}
+#tip{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 72px);padding:14px 16px;border-radius:16px;background:rgba(0,0,0,.6);font-size:26px;font-weight:700;line-height:1.35;text-align:center;word-break:keep-all}
+#tip.warn{color:#ffd54a}
+#level{position:fixed;left:25%;width:50%;top:50%;height:3px;background:rgba(255,255,255,.7);pointer-events:none;display:none}
+#level.ok{background:#4cff7a}
+#bottom{position:fixed;left:0;right:0;bottom:0;padding:12px 12px calc(env(safe-area-inset-bottom) + 20px);background:linear-gradient(transparent,rgba(0,0,0,.75))}
+#modes{display:flex;gap:6px;justify-content:center;margin-bottom:18px}
+#modes button{flex:1;max-width:84px;padding:11px 0;border-radius:20px;font-size:17px}
+#modes button.on{background:#ffd54a;color:#000;font-weight:700}
+#row{display:flex;align-items:center;justify-content:space-between;padding:0 14px}
+#shutter{width:84px;height:84px;border-radius:50%;background:#fff;border:6px solid #999;background-clip:padding-box}
+#shutter:active,#shutter:disabled{transform:scale(.92);opacity:.6}
+#thumb,#space{width:64px;height:64px;border-radius:12px;object-fit:cover}
+#thumb{visibility:hidden}
+#torch{width:64px;height:64px;border-radius:50%;font-size:14px}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none}
+#error{position:fixed;inset:0;display:none;flex-direction:column;justify-content:center;align-items:center;gap:20px;padding:28px;background:#000;text-align:center;font-size:20px;line-height:1.6;word-break:keep-all}
+</style>
+</head>
+<body>
+<video id="video" autoplay playsinline muted></video>
+<div id="level"></div>
+<div id="top">
+  <button id="voice" class="pill on">음성 안내 켜짐</button>
+  <button id="hint" class="pill">화면을 한 번 눌러 주세요</button>
+</div>
+<div id="tip" aria-live="polite">카메라를 켜는 중이에요</div>
+<div id="bottom">
+  <div id="modes"></div>
+  <div id="row">
+    <img id="thumb" alt="방금 찍은 사진">
+    <button id="shutter" aria-label="사진 찍기"></button>
+    <button id="torch">손전등</button>
+  </div>
+</div>
+<div id="flash"></div>
+<div id="error"><p id="errorText"></p><button id="retry" class="pill on">다시 시도</button></div>
+<script>
+const MODES = {
+  '인물': ['눈높이에서 눈에 초점을 맞춰 보세요','두세 걸음 떨어져 2배 줌처럼 담으면 얼굴이 자연스러워요','얼굴을 살짝 옆으로 돌리면 더 입체적이에요','창가나 그늘의 부드러운 빛이 좋아요','머리 위 여백은 조금만 남기세요'],
+  '풍경': ['수평선을 화면 3분의 1 지점에 두세요','앞쪽에 꽃이나 바위를 넣으면 깊이가 생겨요','길이나 강줄기를 따라 시선을 이끌어 보세요','해 뜬 직후와 해 지기 전 빛이 가장 예뻐요','찍기 전에 렌즈를 한 번 닦아 주세요'],
+  '음식': ['45도 각도에서 찍어 보세요','납작한 음식은 바로 위에서 찍으면 예뻐요','창가의 옆 빛을 쓰면 윤기가 살아나요','내 그림자가 음식을 가리지 않게 하세요','접시를 살짝 잘라 가까이 담아 보세요'],
+  '밤': ['두 손으로 잡고 팔꿈치를 몸에 붙이세요','난간이나 벽에 폰을 기대면 덜 흔들려요','셔터를 누른 뒤 2초간 움직이지 마세요','가로등이나 간판 가까이에서 찍어 보세요','손전등은 2미터 안쪽 대상에만 효과가 있어요'],
+  '단체': ['3발짝 떨어져서 찍으면 더 예뻐요','가장자리 사람이 잘리지 않게 여백을 두세요','두 줄로 서면 얼굴이 크게 나와요','하나 둘 셋 하고 연속으로 세 장 찍으세요','가슴 높이에서 폰을 똑바로 세워 주세요']
+};
+const $ = id => document.getElementById(id);
+const video = $('video'), tipEl = $('tip');
+let mode = '인물', tipIndex = 0, stream = null, track = null, torchOn = false, starting = false;
+let voiceOn = true, unlocked = false, lastSpoken = '', lastSpokeAt = 0;
+let light = {dark:0, back:0}, motion = null;
+let shownText = '', shownAt = 0, tipChangedAt = Date.now(), notice = null, thumbUrl = '';
+try { voiceOn = localStorage.getItem('voice') !== 'off'; } catch(e) {}
+
+/* 카메라 */
+async function startCamera(){
+  if (starting || document.hidden) return;
+  starting = true;
+  stopCamera();
+  $('error').style.display = 'none';
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:3840}, height:{ideal:2160}}});
+    video.srcObject = stream;
+    track = stream.getVideoTracks()[0];
+    track.onended = () => showError('카메라가 꺼졌어요. 다시 시도를 눌러 주세요.');
+    await video.play().catch(()=>{});
+  } catch(e) {
+    showError(e.name === 'NotAllowedError'
+      ? '카메라 권한이 필요해요.\n주소창 왼쪽 아이콘 → 권한 → 카메라 → 허용으로 바꿔 주세요.'
+      : !window.isSecureContext ? '주소가 https로 시작해야 카메라가 열려요.'
+      : '카메라를 열 수 없어요. 다른 카메라 앱을 닫고 다시 눌러 주세요.');
+  }
+  starting = false;
+  if (document.hidden) stopCamera();
+}
+function stopCamera(){
+  if (stream) stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  stream = track = null;
+  setTorchUi(false);
+}
+function showError(msg){
+  $('errorText').innerText = msg;
+  $('error').style.display = 'flex';
+}
+
+/* 음성 */
+function speak(text){
+  if (!voiceOn || !unlocked || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ko-KR';
+  speechSynthesis.speak(u);
+  lastSpoken = text; lastSpokeAt = Date.now();
+}
+function renderVoice(){
+  $('voice').textContent = voiceOn ? '음성 안내 켜짐' : '음성 안내 꺼짐';
+  $('voice').classList.toggle('on', voiceOn);
+}
+// 크롬은 화면을 한 번 눌러야 소리를 낼 수 있음
+document.addEventListener('click', () => {
+  if (unlocked) return;
+  unlocked = true;
+  $('hint').style.visibility = 'hidden';
+  speak(shownText);
+}, true);
+$('voice').onclick = () => {
+  voiceOn = !voiceOn;
+  try { localStorage.setItem('voice', voiceOn ? 'on' : 'off'); } catch(e) {}
+  renderVoice();
+  unlocked = true; $('hint').style.visibility = 'hidden';
+  if (voiceOn) speak(shownText); else if (window.speechSynthesis) speechSynthesis.cancel();
+};
+
+/* 밝기·역광 분석 */
+const small = document.createElement('canvas');
+small.width = small.height = 48;
+const sctx = small.getContext('2d', {willReadFrequently:true});
+function analyze(){
+  if (!track || video.readyState < 2) return;
+  sctx.drawImage(video, 0, 0, 48, 48);
+  const d = sctx.getImageData(0, 0, 48, 48).data;
+  let all=0, mid=0, midN=0, edge=0, edgeN=0;
+  for (let y=0; y<48; y++) for (let x=0; x<48; x++){
+    const i = (y*48+x)*4, l = .299*d[i] + .587*d[i+1] + .114*d[i+2];
+    all += l;
+    if (x>=14 && x<34 && y>=14 && y<34){ mid+=l; midN++; } else { edge+=l; edgeN++; }
+  }
+  all /= 2304; mid /= midN; edge /= edgeN;
+  // 연속으로 몇 번 감지될 때만 알려서 안내가 깜빡이지 않게 함
+  const step = (v, hit) => Math.max(0, Math.min(4, v + (hit ? 1 : -1)));
+  light.dark = step(light.dark, all < 55);
+  light.back = step(light.back, all >= 55 && edge - mid > 55 && mid < 105);
+}
+
+/* 기울기 */
+window.addEventListener('devicemotion', e => {
+  const g = e.accelerationIncludingGravity;
+  if (!g || g.x === null) return;
+  if (!motion) motion = {x:g.x, y:g.y, z:g.z};
+  for (const k of ['x','y','z']) motion[k] = motion[k]*.85 + g[k]*.15;
+});
+function tilt(){
+  if (!motion) return null;
+  const flat = Math.hypot(motion.x, motion.y);
+  const pitch = Math.atan2(motion.z, flat) * 180/Math.PI; // 0: 정면, 90: 위에서 아래로
+  if (flat < 5) return {roll:null, pitch};            // 눕혀 찍을 때는 수평 안내 안 함
+  const a = Math.atan2(motion.x, motion.y) * 180/Math.PI;
+  return {roll: a - Math.round(a/90)*90, pitch};      // 가로로 들어도 동작
+}
+
+/* 조언 고르기: 경고가 먼저, 없으면 모드별 팁 */
+function chooseTip(){
+  const t = tilt(), level = $('level');
+  if (t && t.roll !== null){
+    level.style.display = 'block';
+    level.style.transform = `rotate(${t.roll}deg)`;
+    level.classList.toggle('ok', Math.abs(t.roll) < 2);
+  } else level.style.display = 'none';
+
+  if (notice && Date.now() < notice.until) return {text:notice.text, warn:false, now:true};
+  if (light.dark >= 3) return {warn:true, text: torchOn ? '아직 어두워요. 밝은 곳으로 옮기고 폰을 고정하세요'
+    : mode === '밤' ? '어두워요. 폰을 고정하고, 가까운 대상은 손전등을 켜세요' : '어두워요. 아래 손전등 버튼을 켜 보세요'};
+  if (light.back >= 3) return {warn:true, text:'역광이에요. 옆으로 돌아서서 찍어 보세요'};
+  if (t && t.roll !== null && Math.abs(t.roll) > (shownText.startsWith('기울었') ? 3 : 6))
+    return {warn:true, text:`기울었어요. 폰을 ${t.roll < 0 ? '왼쪽' : '오른쪽'}으로 돌려 수평을 맞추세요`};
+
+  if (Date.now() - tipChangedAt > 9000){ tipIndex++; tipChangedAt = Date.now(); }
+  let text = MODES[mode][tipIndex % MODES[mode].length];
+  if (mode === '음식' && t && tipIndex % MODES[mode].length === 0){
+    if (t.pitch < 30) text = '폰을 조금 더 숙여 45도 각도로 찍어 보세요';
+    else if (t.pitch < 60) text = '지금 45도 각도가 좋아요';
+  }
+  return {text, warn:false};
+}
+function updateTip(){
+  if (!track) return;
+  const c = chooseTip(), now = Date.now();
+  if (c.text !== shownText && (c.now || now - shownAt > 2500)){
+    shownText = c.text; shownAt = now;
+    tipEl.textContent = c.text;
+    tipEl.classList.toggle('warn', c.warn);
+  }
+  const busy = window.speechSynthesis && speechSynthesis.speaking;
+  if (shownText && shownText !== lastSpoken && !busy && now - lastSpokeAt > 4000) speak(shownText);
+}
+
+/* 모드 */
+Object.keys(MODES).forEach(name => {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.className = name === mode ? 'on' : '';
+  b.onclick = () => {
+    mode = name; tipIndex = 0; tipChangedAt = Date.now();
+    [...$('modes').children].forEach(c => c.classList.toggle('on', c === b));
+    notice = {text: MODES[name][0], until: Date.now() + 3000};
+    lastSpoken = ''; lastSpokeAt = 0;
+    if (window.speechSynthesis) speechSynthesis.cancel();
+  };
+  $('modes').appendChild(b);
+});
+
+/* 손전등 */
+function setTorchUi(on){
+  torchOn = on;
+  $('torch').classList.toggle('on', on);
+  $('torch').style.cssText = on ? 'background:#ffd54a;color:#000' : '';
+}
+function say(text){ notice = {text, until: Date.now() + 3000}; lastSpokeAt = 0; }
+$('torch').onclick = async () => {
+  if (!track) return;
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  if (!caps.torch) return say('이 카메라는 웹에서 손전등을 켤 수 없어요');
+  try {
+    await track.applyConstraints({advanced:[{torch:!torchOn}]});
+    setTorchUi(!torchOn);
+  } catch(e) { say('손전등을 켜지 못했어요'); }
+};
+
+/* 촬영과 저장: 화면에 보이는 범위 그대로 저장 */
+async function grab(){
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (window.ImageCapture){
+    try {
+      const blob = await Promise.race([
+        new ImageCapture(track).takePhoto(),
+        new Promise((_, no) => setTimeout(no, 4000))
+      ]);
+      const bmp = await createImageBitmap(blob);
+      if ((bmp.width > bmp.height) === (vw > vh)) return {img:bmp, w:bmp.width, h:bmp.height};
+    } catch(e) {}
+  }
+  return {img:video, w:vw, h:vh};
+}
+$('shutter').onclick = async () => {
+  if (!track || !video.videoWidth) return;
+  const btn = $('shutter');
+  btn.disabled = true;
+  try {
+    $('flash').animate([{opacity:.8},{opacity:0}], 250);
+    const {img, w, h} = await grab();
+    const ratio = video.clientWidth / video.clientHeight;
+    let cw = w, ch = h;
+    if (w/h > ratio) cw = Math.round(h*ratio); else ch = Math.round(w/ratio);
+    const canvas = document.createElement('canvas');
+    canvas.width = cw; canvas.height = ch;
+    canvas.getContext('2d').drawImage(img, (w-cw)/2, (h-ch)/2, cw, ch, 0, 0, cw, ch);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', .95));
+    if (!blob) throw new Error('empty');
+    if (thumbUrl) URL.revokeObjectURL(thumbUrl);
+    thumbUrl = URL.createObjectURL(blob);
+    $('thumb').src = thumbUrl;
+    $('thumb').style.visibility = 'visible';
+    const a = document.createElement('a');
+    const p = n => String(n).padStart(2,'0'), d = new Date();
+    a.href = thumbUrl;
+    a.download = `photo_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`;
+    a.click();
+    say('찰칵! 다운로드 폴더에 저장했어요');
+  } catch(e) { say('저장하지 못했어요. 다시 눌러 주세요'); }
+  btn.disabled = false;
+};
+
+$('retry').onclick = startCamera;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden){ stopCamera(); if (window.speechSynthesis) speechSynthesis.cancel(); }
+  else startCamera();
+});
+renderVoice();
+setInterval(analyze, 400);
+setInterval(updateTip, 300);
+startCamera();
+</script>
+</body>
+</html>
