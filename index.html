@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-17";
+var V="20261225-18";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -73,8 +73,6 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 </div>
 <div id="top">
   <button id="voice" class="pill on">음성 안내 켜짐</button>
-  <button id="clap" class="pill">찰칵 음성</button>
-  <button id="hand" class="pill">손으로 찍기</button>
   <button id="hint" class="pill">화면을 한 번 눌러 주세요</button>
 </div>
 <div id="tip" aria-live="polite"></div>
@@ -186,7 +184,7 @@ document.addEventListener('click', () => {
   unlocked = true;
   $('hint').style.visibility = 'hidden';
   speak(shownText);
-  if (clapOn && !recog) startClap();
+  if (clapOn && !recog && !clapBlocked) startClap();
 }, true);
 /* 자동 보정: 찍는 순간 흰게 잡고, 대비·색·선명도를 최대한 끌어올림 */
 function autoCorrect(canvas, gain = 1){
@@ -264,16 +262,11 @@ $('voice').onclick = () => {
   if (voiceOn) speak(shownText); else if (window.speechSynthesis) speechSynthesis.cancel();
 };
 
-/* 음성으로 찍기: "찰칵"이라고 말하면 찍힘 */
-let clapOn = false, recog = null, clapAt = 0;
+/* 음성으로 찍기: "찰칵"이라고 말하면 찍힘 (단추 없이 항상 켜짐) */
+let clapOn = true, recog = null, clapAt = 0, clapBlocked = false;
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-function renderClap(){
-  const b = $('clap');
-  b.textContent = clapOn ? '찰칵 음성 켜짐' : '찰칵 음성';
-  b.classList.toggle('on', clapOn);
-}
 function startClap(){
-  if (!SR || !clapOn || recog) return;
+  if (!SR || !clapOn || recog || clapBlocked) return;
   const r = new SR();
   recog = r;
   r.lang = 'ko-KR';
@@ -291,39 +284,23 @@ function startClap(){
     }
   };
   r.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed'){
-      clapOn = false; recog = null; renderClap();
-      try { localStorage.setItem('clap', 'off'); } catch(err) {}
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture'){
+      clapBlocked = true; recog = null;
+      setTimeout(() => { clapBlocked = false; }, 3000);
       say('마이크 권한을 허용해 주세요');
     }
   };
   r.onend = () => {
     if (recog === r) recog = null;
-    if (clapOn) setTimeout(startClap, 400);
+    if (clapOn && !clapBlocked) setTimeout(startClap, 400);
   };
   try { r.start(); } catch(e) { recog = null; }
 }
-$('clap').onclick = () => {
-  if (!SR){ say('이 브라우저는 음성 인식을 지원하지 않아요'); return; }
-  clapOn = !clapOn;
-  try { localStorage.setItem('clap', clapOn ? 'on' : 'off'); } catch(e) {}
-  renderClap();
-  if (clapOn) startClap();
-  else if (recog){ const r = recog; recog = null; r.onend = null; try { r.stop(); } catch(e){} }
-};
-try { clapOn = localStorage.getItem('clap') === 'on'; } catch(e) {}
-renderClap();
-if (clapOn) startClap();
+startClap();
 
 /* 손바닥을 펴 올리면 3초 뒤에 찍기 */
 let handOn = true, handModel = null, handLoading = false, handBusy = false, handRaf = 0, handRunning = false, countTimer = null, countDown = 0, handCooldown = 0;
-try { handOn = localStorage.getItem('hand') !== 'off'; } catch(e) {}
 const handBase = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/';
-function renderHand(){
-  const b = $('hand');
-  b.textContent = handOn ? '손으로 찍기 켜짐' : '손으로 찍기';
-  b.classList.toggle('on', handOn);
-}
 function loadHands(){
   if (handModel) return Promise.resolve();
   if (handLoading) return new Promise(r => setTimeout(r, 400));
@@ -394,14 +371,6 @@ function startCount(){
     } else renderCount();
   }, 1000);
 }
-renderHand();
-$('hand').onclick = () => {
-  handOn = !handOn;
-  try { localStorage.setItem('hand', handOn ? 'on' : 'off'); } catch(e) {}
-  renderHand();
-  if (!handOn){ stopHandLoop(); return; }
-  ensureHand();
-};
 
 /* 밝기·역광·반사·선명도 분석 */
 const small = document.createElement('canvas');
