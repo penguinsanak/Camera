@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-18";
+var V="20261225-19";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -180,11 +180,11 @@ function renderVoice(){
 }
 // 크롬은 화면을 한 번 눌러야 소리를 낼 수 있음
 document.addEventListener('click', () => {
+  if (clapOn && !recog && !clapBlocked) startClap();
   if (unlocked) return;
   unlocked = true;
   $('hint').style.visibility = 'hidden';
   speak(shownText);
-  if (clapOn && !recog && !clapBlocked) startClap();
 }, true);
 /* 자동 보정: 찍는 순간 흰게 잡고, 대비·색·선명도를 최대한 끌어올림 */
 function autoCorrect(canvas, gain = 1){
