@@ -7,7 +7,7 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-14";
+var V="20261225-15";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
   fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
@@ -140,6 +140,7 @@ async function startCamera(){
     track = stream.getVideoTracks()[0];
     track.onended = () => showError('카메라가 꺼졌어요. 다시 시도를 눌러 주세요.');
     await video.play().catch(()=>{});
+    ensureHand();
   } catch(e) {
     if (pending) pending.then(st => { if (st !== stream) st.getTracks().forEach(t => t.stop()); }).catch(()=>{});
     if (e.name === 'TimeoutError' && camTries < 2){
@@ -312,7 +313,8 @@ renderClap();
 if (clapOn) startClap();
 
 /* 손바닥을 펴 올리면 3초 뒤에 찍기 */
-let handOn = false, handModel = null, handLoading = false, handBusy = false, handRaf = 0, countTimer = null, countDown = 0, handCooldown = 0;
+let handOn = true, handModel = null, handLoading = false, handBusy = false, handRaf = 0, handRunning = false, countTimer = null, countDown = 0, handCooldown = 0;
+try { handOn = localStorage.getItem('hand') !== 'off'; } catch(e) {}
 const handBase = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/';
 function renderHand(){
   const b = $('hand');
@@ -339,11 +341,25 @@ function loadHands(){
   });
 }
 function handLoop(){
-  if (!handOn || !handModel) return;
-  handRaf = requestAnimationFrame(handLoop);
-  if (handBusy || countDown || Date.now() < handCooldown || !track || !video.videoWidth || document.hidden) return;
-  handBusy = true;
-  handModel.send({image: video}).catch(() => {}).finally(() => { handBusy = false; });
+  if (!handOn || !handModel || handRunning) return;
+  handRunning = true;
+  const step = () => {
+    if (!handOn || !handModel || document.hidden){ handRunning = false; handRaf = 0; return; }
+    handRaf = requestAnimationFrame(step);
+    if (handBusy || countDown || Date.now() < handCooldown || !track || !video.videoWidth) return;
+    handBusy = true;
+    handModel.send({image: video}).catch(() => {}).finally(() => { handBusy = false; });
+  };
+  handRaf = requestAnimationFrame(step);
+}
+function stopHandLoop(){
+  if (handRaf) cancelAnimationFrame(handRaf);
+  handRaf = 0; handRunning = false;
+  if (countTimer){ clearInterval(countTimer); countTimer = null; countDown = 0; renderCount(); }
+}
+function ensureHand(){
+  if (!handOn) return;
+  loadHands().then(() => handLoop()).catch(() => {});
 }
 function onHands(res){
   if (!handOn || countDown || Date.now() < handCooldown) return;
@@ -375,16 +391,13 @@ function startCount(){
     } else renderCount();
   }, 1000);
 }
+renderHand();
 $('hand').onclick = () => {
   handOn = !handOn;
+  try { localStorage.setItem('hand', handOn ? 'on' : 'off'); } catch(e) {}
   renderHand();
-  if (!handOn){
-    if (handRaf) cancelAnimationFrame(handRaf);
-    handRaf = 0;
-    if (countTimer){ clearInterval(countTimer); countTimer = null; countDown = 0; renderCount(); }
-    return;
-  }
-  loadHands().then(() => handLoop()).catch(() => { handOn = false; renderHand(); say('손 인식 모델을 불러오지 못했어요'); });
+  if (!handOn){ stopHandLoop(); return; }
+  ensureHand();
 };
 
 /* 밝기·역광·반사·선명도 분석 */
