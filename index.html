@@ -7,10 +7,10 @@
 <title>사진 코치</title>
 <link rel="manifest" href="manifest.json">
 <script>
-var V="20261225-4";
+var V="20261225-5";
 (function(){
   if (location.search.indexOf("v=") > -1) return;
-  fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){return r.text()}).then(function(t){
+  fetch("version.txt?t=" + Date.now(), {cache:"no-store"}).then(function(r){ if (!r.ok) throw 0; return r.text(); }).then(function(t){
     t = t.trim();
     if (t && t !== V) location.replace(location.pathname + "?v=" + encodeURIComponent(t) + location.hash);
   }).catch(function(){});
