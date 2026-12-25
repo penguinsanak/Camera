@@ -17,8 +17,9 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 .pill.on{background:#ffd54a;color:#000}
 #tip{position:fixed;left:auto;right:8px;max-width:62%;top:calc(env(safe-area-inset-top) + 46px);padding:5px 9px;border-radius:10px;background:rgba(0,0,0,.42);font-size:12px;font-weight:600;line-height:1.35;text-align:right;word-break:keep-all}
 #tip.warn{color:#ffd54a}
-#level{position:fixed;left:25%;width:50%;top:50%;height:3px;background:rgba(255,255,255,.7);pointer-events:none;display:none}
-#level.ok{background:#4cff7a}
+#level{position:fixed;left:50%;top:50%;width:210px;height:84px;transform:translate(-50%,-50%);pointer-events:none;display:none;overflow:visible;filter:drop-shadow(0 0 2px rgba(0,0,0,.55))}
+#level circle,#level line{fill:none;stroke:rgba(255,255,255,.95);stroke-width:3;stroke-linecap:round}
+#level.ok circle,#level.ok line{stroke:#ffd54a}
 #bottom{position:fixed;left:0;right:0;bottom:0;padding:12px 12px calc(env(safe-area-inset-bottom) + 20px);background:linear-gradient(transparent,rgba(0,0,0,.75))}
 #modes{display:flex;gap:5px;justify-content:center;margin-bottom:10px}
 #modes button{flex:1;max-width:64px;padding:7px 0;border-radius:16px;font-size:13px}
@@ -46,7 +47,14 @@ button{font:inherit;color:#fff;border:0;background:rgba(0,0,0,.55);cursor:pointe
 </head>
 <body>
 <video id="video" autoplay playsinline muted></video>
-<div id="level"></div>
+<svg id="level" viewBox="-110 -42 220 84" aria-hidden="true">
+  <g id="levelTilt">
+    <line x1="-92" y1="-4" x2="-50" y2="-4"/><line x1="-92" y1="4" x2="-50" y2="4"/>
+    <line x1="50" y1="-4" x2="92" y2="-4"/><line x1="50" y1="4" x2="92" y2="4"/>
+  </g>
+  <circle cx="0" cy="0" r="30"/>
+  <line x1="-9" y1="0" x2="9" y2="0"/><line x1="0" y1="-9" x2="0" y2="9"/>
+</svg>
 <div id="bright" role="slider" aria-label="밝기" aria-valuemin="40" aria-valuemax="200" aria-valuenow="100">
   <div id="brightTrack"><div id="brightFill"></div><div id="brightKnob"></div></div>
 </div>
@@ -264,7 +272,7 @@ function chooseTip(){
   const t = tilt(), level = $('level');
   if (t && t.roll !== null){
     level.style.display = 'block';
-    level.style.transform = `rotate(${t.roll}deg)`;
+    $('levelTilt').setAttribute('transform', `rotate(${t.roll.toFixed(1)})`);
     level.classList.toggle('ok', Math.abs(t.roll) < 2);
   } else level.style.display = 'none';
 
